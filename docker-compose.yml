@@ -1,0 +1,209 @@
+services:
+
+  # ─── Infrastructure ───────────────────────────────────────────────────────────
+
+  eureka-server:
+    build:
+      context: ./eureka-server
+    container_name: eureka-server
+    ports:
+      - "8761:8761"
+    networks:
+      - microservices-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8761/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  config-server:
+    build:
+      context: ./config-server
+    container_name: config-server
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: native
+      SPRING_CLOUD_CONFIG_SERVER_NATIVE_SEARCHLOCATIONS: file:/config-repo
+      GIT_USERNAME: ${GIT_USERNAME}
+      GIT_PASSWORD: ${GIT_PASSWORD}
+    volumes:
+      - ./config-repo:/config-repo:ro
+    ports:
+      - "9999:9999"
+    networks:
+      - microservices-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9999/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ─── Databases ────────────────────────────────────────────────────────────────
+
+  invoice-db:
+    image: mysql:8.4
+    container_name: invoice-db
+    environment:
+      MYSQL_DATABASE: facturationdb
+      MYSQL_ROOT_PASSWORD: heiji123
+    ports:
+      - "13307:3306"
+    volumes:
+      - invoice_db_data:/var/lib/mysql
+    networks:
+      - microservices-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pheiji123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  product-db:
+    image: mysql:8.4
+    container_name: product-db
+    environment:
+      MYSQL_DATABASE: produitdb
+      MYSQL_ROOT_PASSWORD: heiji123
+    ports:
+      - "13308:3306"
+    volumes:
+      - product_db_data:/var/lib/mysql
+    networks:
+      - microservices-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pheiji123"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  client-db:
+    image: postgres:16
+    container_name: client-db
+    environment:
+      POSTGRES_DB: clientdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: heiji123
+    ports:
+      - "5432:5432"
+    volumes:
+      - client_db_data:/var/lib/postgresql/data
+    networks:
+      - microservices-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── Microservices ────────────────────────────────────────────────────────────
+
+  invoice-service:
+    build:
+      context: ./invoice-service
+    container_name: invoice-service
+    depends_on:
+      invoice-db:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+    environment:
+      CONFIG_SERVER_URI: http://config-server:9999
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      SPRING_DATASOURCE_URL: jdbc:mysql://invoice-db:3306/facturationdb
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: heiji123
+      SERVICES_CLIENT_URL: http://client-service:9095
+      SERVICES_PRODUCT_URL: http://product-service:8083
+    ports:
+      - "8082:8082"
+    networks:
+      - microservices-net
+
+  product-service:
+    build:
+      context: ./product-service
+    container_name: product-service
+    depends_on:
+      product-db:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+    environment:
+      CONFIG_SERVER_URI: http://config-server:9999
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      SPRING_DATASOURCE_URL: jdbc:mysql://product-db:3306/produitdb
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: heiji123
+    ports:
+      - "8083:8083"
+    networks:
+      - microservices-net
+
+  client-service:
+    build:
+      context: ./client-service
+    container_name: client-service
+    depends_on:
+      client-db:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+    environment:
+      CONFIG_SERVER_URI: http://config-server:9999
+      EUREKA_URI: http://eureka-server:8761/eureka/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://client-db:5432/clientdb
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: heiji123
+      SERVER_PORT: 9095
+    ports:
+      - "9095:9095"
+    networks:
+      - microservices-net
+
+  gateway-service:
+    build:
+      context: ./gateway-service
+    container_name: gateway-service
+    depends_on:
+      config-server:
+        condition: service_healthy
+    environment:
+      CONFIG_SERVER_URI: http://config-server:9999
+      EUREKA_URI: http://eureka-server:8761/eureka/
+    ports:
+      - "8888:8888"
+    networks:
+      - microservices-net
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - microservices-net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - microservices-net
+
+networks:
+  microservices-net:
+    driver: bridge
+
+volumes:
+  invoice_db_data:
+  product_db_data:
+  client_db_data:

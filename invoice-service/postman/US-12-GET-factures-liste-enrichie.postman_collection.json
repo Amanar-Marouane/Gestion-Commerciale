@@ -1,0 +1,98 @@
+{
+  "info": {
+    "_postman_id": "5d8a7c7a-e8ae-4ad5-a80c-a0535f228fd7",
+    "name": "US-12 - GET /api/factures (liste enrichie)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "GET factures - liste enrichie",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{facturation_base_url}}/api/factures",
+          "host": [
+            "{{facturation_base_url}}"
+          ],
+          "path": [
+            "api",
+            "factures"
+          ]
+        },
+        "description": "Retourne la liste enrichie des factures avec client, produits et total calcule."
+      },
+      "response": [],
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "const body = pm.response.json();",
+              "",
+              "pm.test('Response is an array', function () {",
+              "    pm.expect(Array.isArray(body)).to.eql(true);",
+              "});",
+              "",
+              "body.forEach((invoice, i) => {",
+              "    pm.test(`Invoice[${i}] has required invoice fields`, function () {",
+              "        pm.expect(invoice).to.have.property('id');",
+              "        pm.expect(invoice).to.have.property('billingDate');",
+              "        pm.expect(invoice).to.have.property('customerId');",
+              "        pm.expect(invoice).to.have.property('customer');",
+              "        pm.expect(invoice).to.have.property('items');",
+              "        pm.expect(invoice).to.have.property('total');",
+              "        pm.expect(Array.isArray(invoice.items)).to.eql(true);",
+              "    });",
+              "",
+              "    pm.test(`Invoice[${i}] customer info is enriched`, function () {",
+              "        pm.expect(invoice.customer).to.not.eql(null);",
+              "        pm.expect(invoice.customer).to.have.property('id');",
+              "    });",
+              "",
+              "    let computedTotal = 0;",
+              "    invoice.items.forEach((item, j) => {",
+              "        pm.test(`Invoice[${i}] Item[${j}] has required fields`, function () {",
+              "            pm.expect(item).to.have.property('id');",
+              "            pm.expect(item).to.have.property('productId');",
+              "            pm.expect(item).to.have.property('quantity');",
+              "            pm.expect(item).to.have.property('unitPrice');",
+              "            pm.expect(item).to.have.property('lineTotal');",
+              "            pm.expect(item).to.have.property('product');",
+              "            pm.expect(item.product).to.not.eql(null);",
+              "            pm.expect(item.product).to.have.property('id');",
+              "        });",
+              "",
+              "        const qty = Number(item.quantity);",
+              "        const unit = Number(item.unitPrice);",
+              "        const lineTotal = Number(item.lineTotal);",
+              "",
+              "        pm.test(`Invoice[${i}] Item[${j}] lineTotal = quantity * unitPrice`, function () {",
+              "            pm.expect(lineTotal).to.be.closeTo(qty * unit, 0.01);",
+              "        });",
+              "",
+              "        computedTotal += lineTotal;",
+              "    });",
+              "",
+              "    pm.test(`Invoice[${i}] total equals sum(lineTotal)`, function () {",
+              "        pm.expect(Number(invoice.total)).to.be.closeTo(computedTotal, 0.01);",
+              "    });",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "facturation_base_url",
+      "value": "http://localhost:8085"
+    }
+  ]
+}
